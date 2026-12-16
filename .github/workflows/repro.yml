@@ -1,0 +1,44 @@
+name: msvc-toolset-repro
+on: push
+jobs:
+  repro:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: SwiftyLab/setup-swift@latest
+        with:
+          swift-version: "6.4.3"
+      - name: Install MSVC 14.44 if missing
+        shell: pwsh
+        run: |
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer"
+          $vs = & "$installer\vswhere.exe" -nologo -latest -products * -property installationPath
+          Get-ChildItem "$vs\VC\Tools\MSVC" | Select-Object -ExpandProperty Name
+          if (-not (Test-Path "$vs\VC\Tools\MSVC\14.44.*\lib\x64")) {
+            $p = Start-Process -Wait -PassThru "$installer\setup.exe" -ArgumentList "modify --installPath `"$vs`" --add Microsoft.VisualStudio.Component.VC.14.44.17.14.x86.x64 --quiet --norestart --nocache"
+            if ($p.ExitCode -notin 0, 3010) { throw "installer exit $($p.ExitCode)" }
+          }
+      - uses: compnerd/gha-setup-vsdevenv@452f99effa381b81c025ccfbdccaca509bff1b29 # v7
+        with:
+          toolset_version: "14.44"
+      - name: Show selected toolset
+        shell: pwsh
+        run: |
+          swift --version
+          "VCToolsVersion=$env:VCToolsVersion"
+          "VCToolsInstallDir=$env:VCToolsInstallDir"
+      - name: swift build (Swift Build, default)
+        id: swiftbuild
+        continue-on-error: true
+        run: swift build
+      - name: swift build --build-system native
+        id: native
+        continue-on-error: true
+        run: |
+          Remove-Item -Recurse -Force .build
+          swift build --build-system native
+      - name: Outcomes
+        shell: pwsh
+        run: |
+          "swiftbuild: ${{ steps.swiftbuild.outcome }}"
+          "native: ${{ steps.native.outcome }}"
