@@ -30,7 +30,11 @@ jobs:
       - name: swift build (Swift Build, default)
         id: swiftbuild
         continue-on-error: true
-        run: swift build
+        run: swift build -v -Xcxx -v
+      - name: Dump clang response files
+        if: always()
+        shell: pwsh
+        run: Get-ChildItem -Recurse .build -Filter *.resp | ForEach-Object { "== $($_.FullName)"; Get-Content $_.FullName }
       - name: swift build --build-system native
         id: native
         continue-on-error: true
