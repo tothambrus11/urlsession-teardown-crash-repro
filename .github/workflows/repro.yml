@@ -1,0 +1,46 @@
+name: repro
+on: [push, workflow_dispatch]
+jobs:
+  repro:
+    strategy:
+      fail-fast: false
+      matrix:
+        swift:
+          - {v: "6.3.2", sum: "a61f0584c93283589f8b2f42db05c1f9a182b506c2957271402992655591dd7c"}
+          - {v: "6.3.3", sum: "cabfa08b73bb8ac783927ecd15fa386e99d0c139c5f232445067bcf58379cae7"}
+          - {v: "6.4.4", sum: "01e9c7af493f398d545050d5279901fff0fd9f3d0bd2fb345fd5ea862063a734"}
+    runs-on: ubuntu-24.04
+    name: swift ${{ matrix.swift.v }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: |
+          V=${{ matrix.swift.v }}
+          curl -fsSL "https://download.swift.org/swift-$V-release/ubuntu2404/swift-$V-RELEASE/swift-$V-RELEASE-ubuntu24.04.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/swift-$V-RELEASE-ubuntu24.04/usr/bin" >> "$GITHUB_PATH"
+      - name: Versions
+        run: |
+          swift --version
+          dpkg -l | grep -E 'libcurl4|libssl3' | awk '{print $2, $3}'
+      - name: Build
+        run: swift build -c release
+      - name: Loop
+        run: |
+          V=${{ matrix.swift.v }}
+          run_loop() { # name n cmd...
+            local name=$1 n=$2; shift 2; local crash=0 codes=""
+            for i in $(seq 1 $n); do
+              "$@" >/dev/null 2>err.txt; rc=$?
+              if [ $rc -ne 0 ]; then crash=$((crash+1)); codes="$codes $rc"
+                echo "::group::$name run $i rc=$rc"; grep -m3 -E 'Object|crashed|Thread .* crashed|MultiHandle' err.txt; echo "::endgroup::"; fi
+            done
+            echo "| $V | $name | $crash/$n | ${codes:-–} |" >> "$GITHUB_STEP_SUMMARY"
+          }
+          echo "| swift | test | failures | exit codes |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
+          set +e
+          run_loop "exit (session racing exit, #5469)" 200 .build/release/repro exit
+          run_loop "drop (session dropped mid-process, #5203)" 30 .build/release/repro drop
+          URL="https://download.swift.org/swift-$V-release/wasm-sdk/swift-$V-RELEASE/swift-$V-RELEASE_wasm.artifactbundle.tar.gz"
+          export -f >/dev/null 2>&1; sdkinstall() { swift sdk remove "swift-$V-RELEASE_wasm" >/dev/null 2>&1; swift sdk install "$URL" --checksum ${{ matrix.swift.sum }}; }
+          run_loop "swift sdk install (wasm)" 25 sdkinstall
