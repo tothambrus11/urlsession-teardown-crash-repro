@@ -32,15 +32,15 @@ jobs:
             for i in $(seq 1 $n); do
               "$@" >/dev/null 2>err.txt; rc=$?
               if [ $rc -ne 0 ]; then crash=$((crash+1)); codes="$codes $rc"
-                echo "::group::$name run $i rc=$rc"; grep -m3 -E 'Object|crashed|Thread .* crashed|MultiHandle' err.txt; echo "::endgroup::"; fi
+                echo "::group::$name run $i rc=$rc"; grep -m3 -E 'Object|crashed|MultiHandle|rror' err.txt; echo "::endgroup::"; fi
             done
             echo "| $V | $name | $crash/$n | ${codes:-–} |" >> "$GITHUB_STEP_SUMMARY"
           }
           echo "| swift | test | failures | exit codes |" >> "$GITHUB_STEP_SUMMARY"
           echo "|---|---|---|---|" >> "$GITHUB_STEP_SUMMARY"
           set +e
-          run_loop "exit (session racing exit, #5469)" 200 .build/release/repro exit
+          run_loop "exit (session racing exit, #5469)" 500 .build/release/repro exit
           run_loop "drop (session dropped mid-process, #5203)" 30 .build/release/repro drop
           URL="https://download.swift.org/swift-$V-release/wasm-sdk/swift-$V-RELEASE/swift-$V-RELEASE_wasm.artifactbundle.tar.gz"
-          export -f >/dev/null 2>&1; sdkinstall() { swift sdk remove "swift-$V-RELEASE_wasm" >/dev/null 2>&1; swift sdk install "$URL" --checksum ${{ matrix.swift.sum }}; }
-          run_loop "swift sdk install (wasm)" 25 sdkinstall
+          sdkinstall() { rm -rf ~/.swiftpm/swift-sdks ~/.config/swiftpm/swift-sdks; swift sdk install "$URL" --checksum ${{ matrix.swift.sum }} 2>&1 | tail -40 >&2; return ${PIPESTATUS[0]}; }
+          run_loop "swift sdk install (wasm)" 40 sdkinstall
